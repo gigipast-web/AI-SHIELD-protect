@@ -1,0 +1,6 @@
+{
+  "name": "AI SHIELD",
+  "description": "Plateforme universelle de cybersécurité pour détecter les intrusions IA, protéger les données personnelles, analyser les liens et emails suspects, et repérer les deepfakes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

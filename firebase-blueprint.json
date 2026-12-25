@@ -1,0 +1,215 @@
+{
+  "entities": {
+    "UserWorkspace": {
+      "title": "UserWorkspace",
+      "description": "Private workspace settings and notification preferences owned by a single verified user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the owning Firebase Auth user."
+        },
+        "plan": {
+          "type": "string",
+          "enum": ["free", "pro", "enterprise"],
+          "description": "Selected workspace tier."
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["light", "dark"],
+          "description": "Preferred UI color theme."
+        },
+        "webhookUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional HTTPS webhook endpoint for critical threat alerts."
+        },
+        "notifyOnCritical": {
+          "type": "boolean",
+          "description": "Dispatch notification when a critical alert is recorded."
+        },
+        "notifyOnHigh": {
+          "type": "boolean",
+          "description": "Dispatch notification when a high-severity alert is recorded."
+        },
+        "notifyEmail": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Optional contact email for alert summaries (owner-private)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of workspace creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update."
+        }
+      },
+      "required": ["ownerId", "plan", "theme", "notifyOnCritical", "notifyOnHigh", "createdAt", "updatedAt"]
+    },
+    "ShieldState": {
+      "title": "ShieldState",
+      "description": "Toggle state and counter for a single security shield module.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "enabled": { "type": "boolean" },
+        "blockedCount": { "type": "integer" },
+        "lastChecked": { "type": "string", "maxLength": 80 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "enabled", "blockedCount", "lastChecked", "updatedAt"]
+    },
+    "Incident": {
+      "title": "Incident",
+      "description": "Security incident or threat alert recorded in a user workspace.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "source": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "category": { "type": "string", "enum": ["intrusion", "data_leak", "deepfake", "phishing", "bot"] },
+        "pillar": { "type": "string", "enum": ["intrusion", "data_leak", "deepfake"] },
+        "severity": { "type": "string", "enum": ["low", "medium", "high", "critical"] },
+        "status": { "type": "string", "enum": ["blocked", "open", "investigating", "resolved"] },
+        "timestamp": { "type": "string", "maxLength": 40 },
+        "details": { "type": "string", "maxLength": 2000 },
+        "recommendedAction": { "type": "string", "maxLength": 600 },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "source",
+        "category",
+        "pillar",
+        "severity",
+        "status",
+        "timestamp",
+        "details",
+        "recommendedAction",
+        "isDemo",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ScanRecord": {
+      "title": "ScanRecord",
+      "description": "Result metadata of an AI scan (no raw media blobs stored).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["message", "url", "file", "image", "audio", "video"] },
+        "targetLabel": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "riskScore": { "type": "integer" },
+        "verdict": { "type": "string", "enum": ["safe", "suspicious", "malicious"] },
+        "threatCategory": { "type": "string", "enum": ["intrusion", "data_leak", "deepfake", "phishing", "bot", "none"] },
+        "confidence": { "type": "integer" },
+        "summary": { "type": "string", "maxLength": 1500 },
+        "indicators": { "type": "array" },
+        "recommendations": { "type": "array" },
+        "analyzedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "type",
+        "targetLabel",
+        "riskScore",
+        "verdict",
+        "threatCategory",
+        "confidence",
+        "summary",
+        "indicators",
+        "recommendations",
+        "analyzedAt",
+        "createdAt"
+      ]
+    },
+    "MonitoringRule": {
+      "title": "MonitoringRule",
+      "description": "Custom filtering rule for domains, IPs, AI bots, or sensitive keywords.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "pattern": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "kind": { "type": "string", "enum": ["domain", "ip", "bot_agent", "keyword"] },
+        "action": { "type": "string", "enum": ["block", "alert"] },
+        "enabled": { "type": "boolean" },
+        "hits": { "type": "integer" },
+        "createdDate": { "type": "string", "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "pattern", "kind", "action", "enabled", "hits", "createdDate", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Single conversation turn with the cybersecurity AI assistant.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 12000 },
+        "timestamp": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "role", "text", "timestamp", "createdAt"]
+    },
+    "Connector": {
+      "title": "Connector",
+      "description": "Metadata for an external website or API event connector (raw secrets never stored in Firestore).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "siteDomain": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "keyPrefix": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "active": { "type": "boolean" },
+        "eventCount": { "type": "integer" },
+        "lastEventAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "siteDomain", "keyPrefix", "active", "eventCount", "lastEventAt", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserWorkspace" },
+      "description": "Owner-only workspace preferences and alert settings."
+    },
+    "/users/{userId}/shields/{shieldId}": {
+      "schema": { "$ref": "#/entities/ShieldState" },
+      "description": "Owner-only security shield states."
+    },
+    "/users/{userId}/incidents/{incidentId}": {
+      "schema": { "$ref": "#/entities/Incident" },
+      "description": "Owner-only security incidents and threat alerts."
+    },
+    "/users/{userId}/scans/{scanId}": {
+      "schema": { "$ref": "#/entities/ScanRecord" },
+      "description": "Owner-only AI scanner history records."
+    },
+    "/users/{userId}/rules/{ruleId}": {
+      "schema": { "$ref": "#/entities/MonitoringRule" },
+      "description": "Owner-only custom monitoring rules."
+    },
+    "/users/{userId}/chat/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Owner-only cybersecurity assistant conversation history."
+    },
+    "/users/{userId}/connectors/{connectorId}": {
+      "schema": { "$ref": "#/entities/Connector" },
+      "description": "Owner-only website connector metadata (no plaintext API keys)."
+    }
+  }
+}

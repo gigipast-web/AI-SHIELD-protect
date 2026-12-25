@@ -1,0 +1,268 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isVerifiedOwner(userId) {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.uid == userId;
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // Validation blueprint: UserWorkspace
+    function isValidWorkspace(data, userId) {
+      return data.ownerId == userId
+        && data.plan in ['free', 'pro', 'enterprise']
+        && data.theme in ['light', 'dark']
+        && data.notifyOnCritical is bool
+        && data.notifyOnHigh is bool
+        && (!('webhookUrl' in data) || (data.webhookUrl is string && data.webhookUrl.size() <= 500 && (data.webhookUrl == '' || data.webhookUrl.matches('^https://.*'))))
+        && (!('notifyEmail' in data) || (data.notifyEmail is string && data.notifyEmail.size() <= 200))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: ShieldState
+    function isValidShieldState(data, userId) {
+      return data.ownerId == userId
+        && data.enabled is bool
+        && data.blockedCount is int
+        && data.blockedCount >= 0
+        && data.blockedCount <= 10000000
+        && isValidString(data.lastChecked, 0, 80)
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: Incident
+    function isValidIncident(data, userId) {
+      return data.ownerId == userId
+        && isValidString(data.title, 1, 200)
+        && isValidString(data.source, 1, 300)
+        && data.category in ['intrusion', 'data_leak', 'deepfake', 'phishing', 'bot']
+        && data.pillar in ['intrusion', 'data_leak', 'deepfake']
+        && data.severity in ['low', 'medium', 'high', 'critical']
+        && data.status in ['blocked', 'open', 'investigating', 'resolved']
+        && isValidString(data.timestamp, 1, 40)
+        && isValidString(data.details, 0, 2000)
+        && isValidString(data.recommendedAction, 0, 600)
+        && data.isDemo is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: ScanRecord
+    function isValidScanRecord(data, userId) {
+      return data.ownerId == userId
+        && data.type in ['message', 'url', 'file', 'image', 'audio', 'video']
+        && isValidString(data.targetLabel, 1, 200)
+        && data.riskScore is int
+        && data.riskScore >= 0
+        && data.riskScore <= 100
+        && data.verdict in ['safe', 'suspicious', 'malicious']
+        && data.threatCategory in ['intrusion', 'data_leak', 'deepfake', 'phishing', 'bot', 'none']
+        && data.confidence is int
+        && data.confidence >= 0
+        && data.confidence <= 100
+        && isValidString(data.summary, 0, 1500)
+        && data.indicators is list
+        && data.indicators.size() <= 10
+        && (data.indicators.size() == 0 || data.indicators[0] is map)
+        && data.recommendations is list
+        && data.recommendations.size() <= 6
+        && (data.recommendations.size() == 0 || data.recommendations[0] is string)
+        && isValidString(data.analyzedAt, 1, 40)
+        && data.createdAt is timestamp;
+    }
+
+    // Validation blueprint: MonitoringRule
+    function isValidRule(data, userId) {
+      return data.ownerId == userId
+        && isValidString(data.pattern, 2, 180)
+        && data.kind in ['domain', 'ip', 'bot_agent', 'keyword']
+        && data.action in ['block', 'alert']
+        && data.enabled is bool
+        && data.hits is int
+        && data.hits >= 0
+        && data.hits <= 10000000
+        && isValidString(data.createdDate, 1, 20)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: ChatMessage
+    function isValidChatMessage(data, userId) {
+      return data.ownerId == userId
+        && data.role in ['user', 'assistant']
+        && isValidString(data.text, 1, 12000)
+        && isValidString(data.timestamp, 1, 40)
+        && data.createdAt is timestamp;
+    }
+
+    // Validation blueprint: Connector
+    function isValidConnector(data, userId) {
+      return data.ownerId == userId
+        && isValidString(data.name, 1, 100)
+        && isValidString(data.siteDomain, 1, 200)
+        && isValidString(data.keyPrefix, 1, 24)
+        && data.active is bool
+        && data.eventCount is int
+        && data.eventCount >= 0
+        && data.eventCount <= 100000000
+        && isValidString(data.lastEventAt, 0, 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Owner-isolated workspace document
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isVerifiedOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && incoming().keys().hasAll(['ownerId', 'plan', 'theme', 'notifyOnCritical', 'notifyOnHigh', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'plan', 'theme', 'webhookUrl', 'notifyOnCritical', 'notifyOnHigh', 'notifyEmail', 'createdAt', 'updatedAt'])
+        && isValidWorkspace(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidWorkspace(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['plan', 'theme', 'webhookUrl', 'notifyOnCritical', 'notifyOnHigh', 'notifyEmail', 'updatedAt']);
+      allow delete: if isValidId(userId) && isVerifiedOwner(userId);
+
+      // Shields
+      match /shields/{shieldId} {
+        allow get: if isValidId(userId) && isValidId(shieldId) && isVerifiedOwner(userId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(shieldId)
+          && isVerifiedOwner(userId)
+          && incoming().keys().hasAll(['ownerId', 'enabled', 'blockedCount', 'lastChecked', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'enabled', 'blockedCount', 'lastChecked', 'updatedAt'])
+          && isValidShieldState(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(shieldId)
+          && isVerifiedOwner(userId)
+          && isValidShieldState(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['enabled', 'blockedCount', 'lastChecked', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(shieldId) && isVerifiedOwner(userId);
+      }
+
+      // Incidents
+      match /incidents/{incidentId} {
+        allow get: if isValidId(userId) && isValidId(incidentId) && isVerifiedOwner(userId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(incidentId)
+          && isVerifiedOwner(userId)
+          && incoming().keys().hasAll(['ownerId', 'title', 'source', 'category', 'pillar', 'severity', 'status', 'timestamp', 'details', 'recommendedAction', 'isDemo', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'title', 'source', 'category', 'pillar', 'severity', 'status', 'timestamp', 'details', 'recommendedAction', 'isDemo', 'createdAt', 'updatedAt'])
+          && isValidIncident(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(incidentId)
+          && isVerifiedOwner(userId)
+          && isValidIncident(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(incidentId) && isVerifiedOwner(userId);
+      }
+
+      // Scan history
+      match /scans/{scanId} {
+        allow get: if isValidId(userId) && isValidId(scanId) && isVerifiedOwner(userId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(scanId)
+          && isVerifiedOwner(userId)
+          && incoming().keys().hasAll(['ownerId', 'type', 'targetLabel', 'riskScore', 'verdict', 'threatCategory', 'confidence', 'summary', 'indicators', 'recommendations', 'analyzedAt', 'createdAt'])
+          && incoming().keys().hasOnly(['ownerId', 'type', 'targetLabel', 'riskScore', 'verdict', 'threatCategory', 'confidence', 'summary', 'indicators', 'recommendations', 'analyzedAt', 'createdAt'])
+          && isValidScanRecord(incoming(), userId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(scanId) && isVerifiedOwner(userId);
+      }
+
+      // Custom rules
+      match /rules/{ruleId} {
+        allow get: if isValidId(userId) && isValidId(ruleId) && isVerifiedOwner(userId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(ruleId)
+          && isVerifiedOwner(userId)
+          && incoming().keys().hasAll(['ownerId', 'pattern', 'kind', 'action', 'enabled', 'hits', 'createdDate', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'pattern', 'kind', 'action', 'enabled', 'hits', 'createdDate', 'createdAt', 'updatedAt'])
+          && isValidRule(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(ruleId)
+          && isVerifiedOwner(userId)
+          && isValidRule(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['enabled', 'hits', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(ruleId) && isVerifiedOwner(userId);
+      }
+
+      // AI assistant chat history
+      match /chat/{messageId} {
+        allow get: if isValidId(userId) && isValidId(messageId) && isVerifiedOwner(userId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(messageId)
+          && isVerifiedOwner(userId)
+          && incoming().keys().hasAll(['ownerId', 'role', 'text', 'timestamp', 'createdAt'])
+          && incoming().keys().hasOnly(['ownerId', 'role', 'text', 'timestamp', 'createdAt'])
+          && isValidChatMessage(incoming(), userId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(messageId) && isVerifiedOwner(userId);
+      }
+
+      // Website connectors (metadata only; no raw secrets)
+      match /connectors/{connectorId} {
+        allow get: if isValidId(userId) && isValidId(connectorId) && isVerifiedOwner(userId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(connectorId)
+          && isVerifiedOwner(userId)
+          && incoming().keys().hasAll(['ownerId', 'name', 'siteDomain', 'keyPrefix', 'active', 'eventCount', 'lastEventAt', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'name', 'siteDomain', 'keyPrefix', 'active', 'eventCount', 'lastEventAt', 'createdAt', 'updatedAt'])
+          && isValidConnector(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(connectorId)
+          && isVerifiedOwner(userId)
+          && isValidConnector(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['active', 'eventCount', 'lastEventAt', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(connectorId) && isVerifiedOwner(userId);
+      }
+    }
+  }
+}
