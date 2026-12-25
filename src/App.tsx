@@ -10,6 +10,7 @@ import {
   Menu,
   MessageSquare,
   Moon,
+  Palette,
   ScanSearch,
   ShieldAlert,
   SlidersHorizontal,
@@ -18,6 +19,8 @@ import {
   X,
 } from 'lucide-react';
 import { AssistantView } from './components/AssistantView';
+import { BrandLogo } from './components/BrandLogo';
+import { BrandView } from './components/BrandView';
 import { ConnectorsView } from './components/ConnectorsView';
 import { IncidentsView } from './components/IncidentsView';
 import { MonitoringView } from './components/MonitoringView';
@@ -100,6 +103,7 @@ const NAV_ITEMS: Array<{ id: ViewId; label: string; icon: typeof LayoutDashboard
   { id: 'connectors', label: 'Connecteurs & Alertes', icon: Webhook },
   { id: 'assistant', label: 'Assistant IA', icon: MessageSquare },
   { id: 'plans', label: 'Formules', icon: CreditCard },
+  { id: 'brand', label: 'Logos & Marque', icon: Palette },
 ];
 
 const VIEW_TITLES: Record<ViewId, { breadcrumb: string; title: string }> = {
@@ -110,6 +114,7 @@ const VIEW_TITLES: Record<ViewId, { breadcrumb: string; title: string }> = {
   connectors: { breadcrumb: 'AI SHIELD / Intégrations', title: 'Connecteurs & Alertes' },
   assistant: { breadcrumb: 'AI SHIELD / Conseil', title: 'Assistant cybersécurité' },
   plans: { breadcrumb: 'AI SHIELD / Offres', title: 'Formules & Tarifs' },
+  brand: { breadcrumb: 'AI SHIELD / Identité', title: 'Logos & Marque' },
 };
 
 const PLAN_LABELS: Record<PlanId, string> = {
@@ -619,28 +624,7 @@ export default function App() {
           onClick={() => handleNavigate('dashboard')}
           className="inline-flex items-center gap-2.5 text-left cursor-pointer whitespace-nowrap shrink-0"
         >
-          <svg
-            width="24"
-            height="24"
-            viewBox="0 0 24 24"
-            fill="none"
-            aria-hidden="true"
-            className="text-slate-900 dark:text-white shrink-0"
-          >
-            <path
-              d="M12 2.5L4.5 5.8V11.4C4.5 16.3 7.7 20.5 12 22C16.3 20.5 19.5 16.3 19.5 11.4V5.8L12 2.5Z"
-              stroke="currentColor"
-              strokeWidth="1.9"
-              strokeLinejoin="round"
-            />
-            <path
-              d="M9 12.1L11.2 14.3L15.4 9.7"
-              stroke="#2563EB"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
+          <BrandLogo size={28} className="text-slate-900 dark:text-slate-100 shrink-0" />
           <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0">
             AI SHIELD
           </span>
@@ -909,6 +893,8 @@ export default function App() {
           {activeView === 'plans' && (
             <PlansView activePlan={activePlan} onSelectPlan={handleSelectPlan} />
           )}
+
+          {activeView === 'brand' && <BrandView />}
         </main>
       </div>
 

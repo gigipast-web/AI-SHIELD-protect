@@ -5,7 +5,8 @@ export type ViewId =
   | 'monitoring'
   | 'connectors'
   | 'assistant'
-  | 'plans';
+  | 'plans'
+  | 'brand';
 
 export type ThreatPillar = 'intrusion' | 'data_leak' | 'deepfake';
 

@@ -132,7 +132,13 @@ export function ScannerView({
       setScanType('file');
       setSelectedFile(null);
       setTextInput(
-        '# Extrait de configuration partagé par erreur\nDB_HOST=prod-eu.internal\nSERVICE_API_KEY=sk-demo9f82a10c4b7e91234567890abcdef\nADMIN_PASSWORD=Admin2026!Temporaire\nIBAN_TRANSIT=FR7630006000011234567890189'
+        [
+          '# Extrait de configuration partagé par erreur',
+          'DB_HOST=prod-eu.internal',
+          'SERVICE_API_KEY=exemple_cle_factice_pour_test_000000',
+          'ADMIN_PASSWORD=MotDePasseTemporaire2026',
+          'IBAN_TRANSIT=FR7630006000011234567890189',
+        ].join('\n')
       );
     }
   };
