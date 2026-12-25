@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import type { User } from 'firebase/auth';
 import {
+  AlertTriangle,
   Cloud,
   CreditCard,
   LayoutDashboard,
@@ -15,6 +16,8 @@ import {
   ShieldAlert,
   SlidersHorizontal,
   Sun,
+  Volume2,
+  VolumeX,
   Webhook,
   X,
 } from 'lucide-react';
@@ -52,7 +55,9 @@ import {
   updateConnectorCloud,
   updateIncidentStatusCloud,
 } from './lib/cloudStore';
+import { playAlertSound, stopAlertSound } from './lib/alertAudio';
 import type {
+  AlertAudioSettings,
   AlertSettings,
   ChatMessage,
   ConnectorRecord,
@@ -76,6 +81,7 @@ const STORAGE_KEYS = {
   theme: 'ai_shield_theme_v1',
   connectors: 'ai_shield_connectors_v1',
   alerts: 'ai_shield_alerts_v1',
+  audio: 'ai_shield_audio_v1',
 };
 
 const DEFAULT_ALERT_SETTINGS: AlertSettings = {
@@ -83,6 +89,13 @@ const DEFAULT_ALERT_SETTINGS: AlertSettings = {
   notifyOnCritical: true,
   notifyOnHigh: false,
   notifyEmail: '',
+};
+
+const DEFAULT_AUDIO_SETTINGS: AlertAudioSettings = {
+  soundEnabled: true,
+  soundProfile: 'siren',
+  volume: 75,
+  liveWatchEnabled: true,
 };
 
 function readStorage<T>(key: string, fallback: T): T {
@@ -164,11 +177,15 @@ export default function App() {
   const [alertSettings, setAlertSettings] = useState<AlertSettings>(() =>
     readStorage<AlertSettings>(STORAGE_KEYS.alerts, DEFAULT_ALERT_SETTINGS)
   );
+  const [audioSettings, setAudioSettings] = useState<AlertAudioSettings>(() =>
+    readStorage<AlertAudioSettings>(STORAGE_KEYS.audio, DEFAULT_AUDIO_SETTINGS)
+  );
   const [activePlan, setActivePlan] = useState<PlanId>(() =>
     readStorage<PlanId>(STORAGE_KEYS.plan, 'free')
   );
 
   const [selectedIncident, setSelectedIncident] = useState<IncidentRecord | null>(null);
+  const [emergencyAlert, setEmergencyAlert] = useState<IncidentRecord | null>(null);
   const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
@@ -259,11 +276,22 @@ export default function App() {
       window.localStorage.setItem(STORAGE_KEYS.chat, JSON.stringify(chatMessages));
       window.localStorage.setItem(STORAGE_KEYS.connectors, JSON.stringify(connectors));
       window.localStorage.setItem(STORAGE_KEYS.alerts, JSON.stringify(alertSettings));
+      window.localStorage.setItem(STORAGE_KEYS.audio, JSON.stringify(audioSettings));
       window.localStorage.setItem(STORAGE_KEYS.plan, JSON.stringify(activePlan));
     } catch {
       // ignore
     }
-  }, [shields, incidents, scanHistory, rules, chatMessages, connectors, alertSettings, activePlan]);
+  }, [
+    shields,
+    incidents,
+    scanHistory,
+    rules,
+    chatMessages,
+    connectors,
+    alertSettings,
+    audioSettings,
+    activePlan,
+  ]);
 
   useEffect(() => {
     if (!toastMsg) return;
@@ -398,7 +426,14 @@ export default function App() {
         void saveIncident(user.uid, newIncident).catch(() => {});
       }
       void dispatchWebhookIfNeeded(newIncident);
-      setToastMsg('Alerte ajoutée au journal des intrusions.');
+      if (severity === 'critical') {
+        triggerEmergency(newIncident);
+      } else {
+        if (audioSettings.soundEnabled && severity === 'high') {
+          playAlertSound('bip', audioSettings.volume);
+        }
+        setToastMsg('Alerte ajoutée au journal des intrusions.');
+      }
     } else {
       setToastMsg('Analyse terminée et ajoutée à votre historique.');
     }
@@ -550,9 +585,54 @@ export default function App() {
       for (const inc of mapped) {
         void dispatchWebhookIfNeeded(inc);
       }
+      const critical = mapped.find((inc) => inc.severity === 'critical');
+      if (critical) {
+        triggerEmergency(critical);
+      } else if (mapped.some((inc) => inc.severity === 'high') && audioSettings.soundEnabled) {
+        playAlertSound('bip', audioSettings.volume);
+      }
     }
     return fresh.length;
   };
+
+  const triggerEmergency = (incident: IncidentRecord) => {
+    setEmergencyAlert(incident);
+    if (audioSettings.soundEnabled) {
+      playAlertSound(audioSettings.soundProfile, audioSettings.volume);
+    }
+  };
+
+  const handleTestEmergencyAlert = () => {
+    const sample: IncidentRecord = {
+      id: `test-emerg-${Date.now()}`,
+      title: 'Test — Intrusion critique simulée',
+      source: 'Console AI SHIELD',
+      category: 'intrusion',
+      pillar: 'intrusion',
+      severity: 'critical',
+      status: 'open',
+      timestamp: new Date().toISOString(),
+      details:
+        'Ceci est un test local de votre alerte d’urgence et de votre sirène sonore. Aucune menace réelle n’est détectée.',
+      recommendedAction: 'Cliquez sur « Couper le son » ou « Fermer » pour arrêter l’alerte.',
+      isDemo: true,
+    };
+    triggerEmergency(sample);
+  };
+
+  // Automatic live polling every 15s while tab is visible and connectors exist
+  const syncRef = useRef(handleSyncConnectorEvents);
+  syncRef.current = handleSyncConnectorEvents;
+
+  useEffect(() => {
+    if (!audioSettings.liveWatchEnabled || connectors.length === 0) return;
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void syncRef.current().catch(() => {});
+      }
+    }, 15000);
+    return () => window.clearInterval(intervalId);
+  }, [audioSettings.liveWatchEnabled, connectors.length]);
 
   const handleChatMessagesChange = (next: ChatMessage[]) => {
     setChatMessages(next);
@@ -777,6 +857,28 @@ export default function App() {
           <div className="flex items-center gap-2.5 shrink-0">
             <button
               type="button"
+              onClick={() => {
+                if (audioSettings.soundEnabled) stopAlertSound();
+                setAudioSettings((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }));
+              }}
+              aria-label={
+                audioSettings.soundEnabled
+                  ? 'Couper les alertes sonores'
+                  : 'Activer les alertes sonores'
+              }
+              title={
+                audioSettings.soundEnabled ? 'Alertes sonores actives' : 'Alertes sonores coupées'
+              }
+              className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+            >
+              {audioSettings.soundEnabled ? (
+                <Volume2 className="w-4 h-4" />
+              ) : (
+                <VolumeX className="w-4 h-4 text-slate-400" />
+              )}
+            </button>
+            <button
+              type="button"
               onClick={handleToggleTheme}
               aria-label={theme === 'light' ? 'Activer le thème sombre' : 'Activer le thème clair'}
               className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
@@ -867,7 +969,10 @@ export default function App() {
             <ConnectorsView
               connectors={connectors}
               alertSettings={alertSettings}
+              audioSettings={audioSettings}
               onSaveAlertSettings={handleSaveAlertSettings}
+              onChangeAudioSettings={setAudioSettings}
+              onTestEmergencyAlert={handleTestEmergencyAlert}
               onCreateConnector={handleCreateConnector}
               onDeleteConnector={handleDeleteConnector}
               onSyncEvents={handleSyncConnectorEvents}
@@ -897,6 +1002,49 @@ export default function App() {
           {activeView === 'brand' && <BrandView />}
         </main>
       </div>
+
+      {emergencyAlert && (
+        <div
+          role="alertdialog"
+          aria-live="assertive"
+          aria-label="Alerte critique AI SHIELD"
+          className="fixed top-4 left-1/2 -translate-x-1/2 z-[60] w-[calc(100%-2rem)] max-w-2xl rounded-xl border border-red-300 dark:border-red-800 bg-red-600 text-white shadow-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+        >
+          <div className="flex items-start gap-3 min-w-0">
+            <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-sm font-semibold leading-snug">{emergencyAlert.title}</p>
+              <p className="text-xs text-red-100 leading-relaxed line-clamp-2">
+                {emergencyAlert.source} · {emergencyAlert.details}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                stopAlertSound();
+                setSelectedIncident(emergencyAlert);
+                setEmergencyAlert(null);
+                setActiveView('incidents');
+              }}
+              className="px-3 py-1.5 rounded-lg bg-white text-red-700 text-xs font-semibold hover:bg-red-50 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Voir l’alerte
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                stopAlertSound();
+                setEmergencyAlert(null);
+              }}
+              className="px-3 py-1.5 rounded-lg border border-red-300/70 text-white text-xs font-medium hover:bg-red-700 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Couper & fermer
+            </button>
+          </div>
+        </div>
+      )}
 
       {toastMsg && (
         <div

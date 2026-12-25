@@ -7,17 +7,25 @@ import {
   KeyRound,
   Loader2,
   Plus,
+  Radio,
   RefreshCw,
   Send,
+  Square,
   Trash2,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { formatRelativeTime } from '../data/initialState';
-import type { AlertSettings, ConnectorRecord } from '../types';
+import { playAlertSound, stopAlertSound } from '../lib/alertAudio';
+import type { AlertAudioSettings, AlertSettings, ConnectorRecord } from '../types';
 
 interface ConnectorsViewProps {
   connectors: ConnectorRecord[];
   alertSettings: AlertSettings;
+  audioSettings: AlertAudioSettings;
   onSaveAlertSettings: (next: AlertSettings) => void;
+  onChangeAudioSettings: (next: AlertAudioSettings) => void;
+  onTestEmergencyAlert: () => void;
   onCreateConnector: (connector: ConnectorRecord) => void;
   onDeleteConnector: (id: string, keyPrefix: string) => void;
   onSyncEvents: () => Promise<number>;
@@ -26,11 +34,15 @@ interface ConnectorsViewProps {
 export function ConnectorsView({
   connectors,
   alertSettings,
+  audioSettings,
   onSaveAlertSettings,
+  onChangeAudioSettings,
+  onTestEmergencyAlert,
   onCreateConnector,
   onDeleteConnector,
   onSyncEvents,
 }: ConnectorsViewProps) {
+  const [testingSound, setTestingSound] = useState(false);
   const [name, setName] = useState('');
   const [siteDomain, setSiteDomain] = useState('');
   const [creating, setCreating] = useState(false);
@@ -190,8 +202,173 @@ export function ConnectorsView({
   -d '{"title":"Bot suspect bloqué","category":"bot","severity":"high","source":"${newlyIssuedKey.siteDomain}","details":"Rafale de requêtes détectée sur /login"}'`
     : '';
 
+  const handleTestSoundClick = () => {
+    if (testingSound) {
+      stopAlertSound();
+      setTestingSound(false);
+      return;
+    }
+    setTestingSound(true);
+    playAlertSound(audioSettings.soundProfile, audioSettings.volume, () => {
+      setTestingSound(false);
+    });
+  };
+
   return (
     <div className="space-y-6">
+      {/* Live Watch & Emergency Siren Controls */}
+      <section className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-xl p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              {audioSettings.soundEnabled ? (
+                <Volume2 className="w-4 h-4 text-slate-700 dark:text-slate-300 shrink-0" />
+              ) : (
+                <VolumeX className="w-4 h-4 text-slate-400 shrink-0" />
+              )}
+              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                Alerte sonore & surveillance en direct
+              </h2>
+            </div>
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              Activez un bip discret ou une sirène d’urgence lors de la détection d’une menace critique et laissez les connecteurs se synchroniser automatiquement tant que l’application est ouverte.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={audioSettings.soundEnabled}
+            onClick={() =>
+              onChangeAudioSettings({
+                ...audioSettings,
+                soundEnabled: !audioSettings.soundEnabled,
+              })
+            }
+            className={`relative inline-flex h-6 w-11 shrink-0 rounded-full transition-colors duration-200 cursor-pointer ${
+              audioSettings.soundEnabled
+                ? 'bg-slate-900 dark:bg-blue-600'
+                : 'bg-slate-200 dark:bg-slate-700'
+            }`}
+            aria-label="Activer ou couper les alertes sonores"
+          >
+            <span
+              className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transform transition-transform duration-200 mt-0.5 ${
+                audioSettings.soundEnabled ? 'translate-x-5.5' : 'translate-x-0.5'
+              }`}
+            />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-5 pt-2 border-t border-slate-100 dark:border-slate-800 items-center">
+          <div className="md:col-span-5 space-y-2">
+            <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              Type de signal en cas de menace critique
+            </p>
+            <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/70 rounded-lg w-fit">
+              <button
+                type="button"
+                onClick={() => onChangeAudioSettings({ ...audioSettings, soundProfile: 'bip' })}
+                className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  audioSettings.soundProfile === 'bip'
+                    ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-50 shadow-sm'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                }`}
+              >
+                Bip discret
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeAudioSettings({ ...audioSettings, soundProfile: 'siren' })}
+                className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  audioSettings.soundProfile === 'siren'
+                    ? 'bg-white dark:bg-[#111827] text-red-700 dark:text-red-400 shadow-sm'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                }`}
+              >
+                Sirène d’urgence
+              </button>
+            </div>
+          </div>
+
+          <div className="md:col-span-4 space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <label
+                htmlFor="alert-volume"
+                className="font-medium text-slate-700 dark:text-slate-300"
+              >
+                Volume
+              </label>
+              <span className="font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                {audioSettings.volume}%
+              </span>
+            </div>
+            <input
+              id="alert-volume"
+              type="range"
+              min={20}
+              max={100}
+              step={5}
+              value={audioSettings.volume}
+              onChange={(e) =>
+                onChangeAudioSettings({
+                  ...audioSettings,
+                  volume: Number(e.target.value),
+                })
+              }
+              className="w-full accent-slate-900 dark:accent-blue-500 cursor-pointer"
+            />
+          </div>
+
+          <div className="md:col-span-3 flex items-center md:justify-end gap-2">
+            <button
+              type="button"
+              onClick={handleTestSoundClick}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {testingSound ? (
+                <>
+                  <Square className="w-3.5 h-3.5 text-red-600 fill-red-600" />
+                  Arrêter
+                </>
+              ) : (
+                <>
+                  <Volume2 className="w-3.5 h-3.5" />
+                  Tester le son
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-4 border-t border-slate-100 dark:border-slate-800">
+          <label className="inline-flex items-center gap-2.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={audioSettings.liveWatchEnabled}
+              onChange={(e) =>
+                onChangeAudioSettings({
+                  ...audioSettings,
+                  liveWatchEnabled: e.target.checked,
+                })
+              }
+              className="rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-600"
+            />
+            <Radio className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <span>
+              Vérifier automatiquement les connecteurs toutes les 15 secondes tant que l’appli est ouverte
+            </span>
+          </label>
+
+          <button
+            type="button"
+            onClick={onTestEmergencyAlert}
+            className="text-xs font-medium text-red-700 dark:text-red-400 hover:underline cursor-pointer whitespace-nowrap self-start sm:self-auto"
+          >
+            Simuler une alerte d’urgence
+          </button>
+        </div>
+      </section>
+
       {/* Outbound Webhook Notifications */}
       <section className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-xl p-6 space-y-5">
         <div className="flex items-start justify-between gap-4">

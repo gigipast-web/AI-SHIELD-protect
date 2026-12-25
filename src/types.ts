@@ -112,6 +112,13 @@ export interface AlertSettings {
   notifyEmail: string;
 }
 
+export interface AlertAudioSettings {
+  soundEnabled: boolean;
+  soundProfile: 'bip' | 'siren';
+  volume: number;
+  liveWatchEnabled: boolean;
+}
+
 export interface BillingStatus {
   configured: boolean;
   mode: 'stripe' | 'preview';
